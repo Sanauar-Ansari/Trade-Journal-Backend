@@ -3,9 +3,12 @@ const app=express();
 const { connectDB } = require('./config/database');
 const userRoutes = require('./routes/userRoutes');
 
+// Body parser — MUST be before routes
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 app.get('/', (req, res) => {
-    res.send('Hello World!');
+    res.send('Hello Trader!');
 });
 
 // Routes
