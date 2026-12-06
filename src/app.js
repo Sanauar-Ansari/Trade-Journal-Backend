@@ -1,7 +1,6 @@
 const express=require('express');
 const app=express();
 const { connectDB } = require('./config/database');
-connectDB();
 
 
 
@@ -11,7 +10,9 @@ app.get('/', (req, res) => {
 
 
 const PORT=process.env.PORT || 4000; 
-app.listen(PORT,()=>{
-    console.log(`Server running on port ${PORT}`);
-});
+connectDB().then(() => {
+    app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+    });
+})
 
