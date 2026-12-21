@@ -7,7 +7,7 @@ const userController = require('../controllers/userController');
 router.post('/signup',userController.signup);
 
 // Route for user signin
-// router.post('/signin', userController.signin);
+router.post('/signin', userController.signin);
 
 // Route to get all users with pagination
 router.get('/', userController.getAllUsers);

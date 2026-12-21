@@ -111,6 +111,74 @@ exports.signup = async (req, res) => {
     }
 };
 
+exports.signin = async (req, res) => {
+    try {
+        const { mobileNumber, password } = req.body;
+console.log(`Attempting signin for mobile number: ${mobileNumber} ${password}`);
+        if (!mobileNumber || !password) {
+            return res.status(400).json({
+                success: false,
+                message: 'Mobile number and password are required',
+            });
+        }
+
+        // Validate mobile number format (10 digits)
+        if (!/^\d{10}$/.test(mobileNumber)) {
+            return res.status(422).json({
+                success: false,
+                message: 'Invalid mobile number format',
+                error: {
+                    code: 'INVALID_MOBILE',
+                    details: 'Mobile number must be exactly 10 digits'
+                }
+            });
+        }
+
+        // Find user by mobile number
+     const user = await User.findOne({ mobileNumber }).select('+password');
+        if (!user) {               
+            return res.status(404).json({
+                success: false,
+                message: 'User not found',
+                error: {
+                    code: 'USER_NOT_FOUND',
+                    details: 'No user found with this mobile number'
+                }
+            });
+        }
+
+        const isPasswordValid = await bcrypt.compare(password, user.password);
+        if (!isPasswordValid) {
+            return res.status(401).json({
+                success: false,
+                message: 'Invalid mobile number  or password',
+            });
+        }
+
+ 
+
+        return res.status(200).json({
+            success: true,
+            message: 'Signin successful',
+                data: {
+                userId: user.id,
+                email: user.email,
+                profileImage: user.profileImage,
+                role: user.role,
+                baseCurrency: user.baseCurrency,
+                mobileNumber: user.mobileNumber,
+                userName: user.name,
+            }
+        });
+    } catch (error) {
+        console.error('Signin error:', error);
+        return res.status(500).json({
+            success: false,
+            message: 'Internal server error',
+        });
+    }
+};
+
 
 // controllers/userController.js
 exports.getAllUsers = async (req, res) => {
@@ -125,7 +193,7 @@ exports.getAllUsers = async (req, res) => {
         // ---- 2. Build filter ----
         const filter = {};
 
-        if (role && ['user', 'admin', 'trader'].includes(role)) {
+        if (role && ['user', 'admin'].includes(role)) {
             filter.role = role;
         }
 
@@ -158,6 +226,7 @@ exports.getAllUsers = async (req, res) => {
         const totalPages = Math.ceil(total / limit) || 1;
 
         // ---- 5. Respond ----
+        
         return res.status(200).json({
             success: true,
             message: 'Users fetched successfully',
