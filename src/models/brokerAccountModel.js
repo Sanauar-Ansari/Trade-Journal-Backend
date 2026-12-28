@@ -17,10 +17,12 @@ const brokerAccountSchema = new mongoose.Schema({
         index: true
     },
 
-    accountName: {
+
+    brokerName: {
         type: String,
-        required: [true, 'Account name is required'],
+        required: [true, 'Broker name is required'],
         trim: true,
+        uppercase: true,
         maxlength: 100
     },
 
@@ -74,14 +76,11 @@ const brokerAccountSchema = new mongoose.Schema({
     isActive: {
         type: Boolean,
         default: true
-    },
-    
-   
-    timestamps: true
-});
+    }
+}, { timestamps: true });
 
 // Prevent duplicate broker accounts for the same user
-brokerAccountSchema.index({userId: 1,brokerName: 1,platform: 1,accountNumber: 1},{unique: true});
+brokerAccountSchema.index({ userId: 1, brokerName: 1, platform: 1, accountNumber: 1 }, { unique: true });
 
 const BrokerAccount = mongoose.model('BrokerAccount',brokerAccountSchema);
 module.exports = BrokerAccount;

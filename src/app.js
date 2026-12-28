@@ -3,6 +3,7 @@ const cors = require('cors');
 const app=express();
 const { connectDB } = require('./config/database');
 const userRoutes = require('./routes/userRoutes');
+const brokerAccountRoutes = require('./routes/brokerAccountRoute');
 
 app.use(cors({ origin: 'http://localhost:5174' }));
 
@@ -16,6 +17,7 @@ app.get('/', (req, res) => {
 
 // Routes
 app.use('/api/users', userRoutes);
+app.use('/api/broker-accounts', brokerAccountRoutes);
 
 
 const PORT=process.env.PORT || 4000; 
