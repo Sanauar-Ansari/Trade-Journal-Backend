@@ -5,7 +5,8 @@ const userSchema = new mongoose.Schema({
     id: {
         type: String,
         default:()=> uuidv4(),
-        immutable: true
+        immutable: true,
+        unique: true
     },
     name: {
             type: String,

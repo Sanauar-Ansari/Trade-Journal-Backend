@@ -4,7 +4,7 @@ const app=express();
 const { connectDB } = require('./config/database');
 const userRoutes = require('./routes/userRoutes');
 
-app.use(cors({ origin: 'http://localhost:5173' }));
+app.use(cors({ origin: 'http://localhost:5174' }));
 
 // Body parser — MUST be before routes
 app.use(express.json());
