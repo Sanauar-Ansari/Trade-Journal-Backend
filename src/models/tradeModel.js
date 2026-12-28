@@ -44,6 +44,15 @@ const tradeSchema = new mongoose.Schema({
         required: [true, 'Trade direction is required']
     },
 
+    tradeQuantity: {
+        type: Number,
+        required: [true, 'Trade quantity is required'],
+        validate: {
+            validator: value => Number.isFinite(value) && value > 0,
+            message: 'Trade quantity must be greater than zero'
+        }
+    },
+
     status: {
         type: String,
         enum: ['open', 'closed'],
@@ -139,9 +148,10 @@ const tradeSchema = new mongoose.Schema({
     },
 
     externalTradeId: {
-        type: String,
-        trim: true,
-        default: null
+       type: String,
+       required: [true, 'External trade ID is required'],
+       trim: true,
+       maxlength: 100
     },
 
     lastSyncedAt: {
@@ -249,11 +259,8 @@ tradeSchema.index({userId: 1,brokerAccountId: 1,openTime: -1});
 // Index for closed trade analytics
 tradeSchema.index({userId: 1,brokerAccountId: 1,status: 1,closeTime: -1});
 
-// Prevent duplicate imported trades
-tradeSchema.index(
-    {brokerAccountId: 1,externalTradeId: 1},
-    {unique: true,partialFilterExpression: {externalTradeId: { $type: 'string' }}}
-);
+// Prevent duplicate trades within a broker account
+tradeSchema.index({brokerAccountId: 1,externalTradeId: 1},{unique: true});
 
 const Trade = mongoose.model('Trade', tradeSchema);
 
