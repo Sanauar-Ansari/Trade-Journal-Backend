@@ -1,4 +1,5 @@
 const User = require('../models/userModel');
+const BrokerAccount = require('../models/brokerAccountModel');
 const bcrypt = require('bcrypt');
 
 exports.signup = async (req, res) => {
@@ -155,13 +156,16 @@ console.log(`Attempting signin for mobile number: ${mobileNumber} ${password}`);
             });
         }
 
- 
+        const brokerAccount = await BrokerAccount.findOne({ userId: user.id })
+            .select('id -_id')
+            .lean();
 
         return res.status(200).json({
             success: true,
             message: 'Signin successful',
-                data: {
+            data: {
                 userId: user.id,
+                brokerAccountId: brokerAccount?.id || null,
                 email: user.email,
                 profileImage: user.profileImage,
                 role: user.role,

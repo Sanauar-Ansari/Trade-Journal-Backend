@@ -5,7 +5,8 @@ const { connectDB } = require('./config/database');
 const userRoutes = require('./routes/userRoutes');
 const brokerAccountRoutes = require('./routes/brokerAccountRoute');
 const tradeRoutes = require('./routes/tradeRoutes');
-app.use(cors({ origin: 'http://localhost:5174' }));
+const tradeAnalytics = require('./routes/analyticsRoutes');
+app.use(cors({ origin: 'http://localhost:5173' }));
 
 // Body parser — MUST be before routes
 app.use(express.json());
@@ -19,6 +20,7 @@ app.get('/', (req, res) => {
 app.use('/api/users', userRoutes);
 app.use('/api/broker-accounts', brokerAccountRoutes);
 app.use('/api/trades', tradeRoutes);
+app.use('/api/analytics', tradeAnalytics);
 
 
 const PORT=process.env.PORT || 4000; 
