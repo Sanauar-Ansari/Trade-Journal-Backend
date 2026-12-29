@@ -1,6 +1,7 @@
 
 const Trade = require('../models/tradeModel');
 const BrokerAccount = require('../models/brokerAccountModel');
+const {parseTradeCSV,normalizeTrade} = require('../services/tradeImportCsvParser');
 
 const createTrade = async (req, res) => {
     try {
@@ -398,7 +399,271 @@ const getAllTrades = async (req, res) => {
 };
 
 
+const importTrades = async (req, res) => {
+    try {
+        const { brokerAccountId,userId } = req.body;
+
+        // 1. Verify authentication
+        if (!userId) {
+            return res.status(401).json({
+                success: false,
+                message: 'Unauthorized access'
+            });
+        }
+
+        // 2. Validate broker account ID
+        if (
+            typeof brokerAccountId !== 'string' ||
+            !brokerAccountId.trim()
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: 'Broker account ID is required'
+            });
+        }
+
+        // 3. Validate uploaded file
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                message: 'Trade history file is required'
+            });
+        }
+
+        // 4. Verify broker account ownership
+        const brokerAccount = await BrokerAccount.findOne({
+            id: brokerAccountId.trim(),
+            userId
+        }).lean();
+
+        if (!brokerAccount) {
+            return res.status(404).json({
+                success: false,
+                message: 'Broker account not found'
+            });
+        }
+
+        if (!brokerAccount.isActive) {
+            return res.status(400).json({
+                success: false,
+                message: 'Broker account is inactive'
+            });
+        }
+
+        // 5. Parse uploaded CSV file
+        let records;
+
+        try {
+            records = parseTradeCSV(req.file.buffer);
+        } catch (error) {
+            return res.status(400).json({
+                success: false,
+                message: 'Unable to parse trade history file',
+                error: error.message
+            });
+        }
+
+        if (!records.length) {
+            return res.status(400).json({
+                success: false,
+                message: 'No trades found in uploaded file'
+            });
+        }
+
+        // Limit records per import
+        if (records.length > 10000) {
+            return res.status(400).json({
+                success: false,
+                message: 'Maximum 10000 trades allowed per import'
+            });
+        }
+
+        // 6. Initialize import summary
+        const summary = {
+            totalTrades: records.length,
+            importedTrades: 0,
+            duplicateTrades: 0,
+            failedTrades: 0,
+            errors: []
+        };
+
+        // 7. Get external trade IDs from file
+        const externalTradeIds = [
+            ...new Set(
+                records
+                    .map(record => record.externalTradeId?.trim())
+                    .filter(Boolean)
+            )
+        ];
+
+        // 8. Find existing trades in one query
+        const existingTrades = await Trade.find({
+            brokerAccountId: brokerAccount.id,
+            externalTradeId: {
+                $in: externalTradeIds
+            }
+        })
+            .select('externalTradeId -_id')
+            .lean();
+
+        const existingTradeIds = new Set(
+            existingTrades.map(trade => trade.externalTradeId)
+        );
+
+        // Track duplicate trades inside the uploaded file
+        const processedTradeIds = new Set();
+
+        const validTrades = [];
+
+        // 9. Normalize and validate each trade
+        for (let i = 0; i < records.length; i++) {
+            const record = records[i];
+            const row = i + 2;
+
+            try {
+                const normalizedTrade = normalizeTrade(record);
+
+                const { externalTradeId } = normalizedTrade;
+
+                // Check existing database records
+                // and duplicates within the same file
+                if (
+                    existingTradeIds.has(externalTradeId) ||
+                    processedTradeIds.has(externalTradeId)
+                ) {
+                    summary.duplicateTrades++;
+                    continue;
+                }
+
+                const trade = new Trade({
+                    ...normalizedTrade,
+
+                    userId,
+
+                    brokerAccountId: brokerAccount.id,
+
+                    currency: brokerAccount.currency,
+
+                    source: 'file_import'
+                });
+
+                // Run Mongoose validation and
+                // pre('validate') middleware
+                await trade.validate();
+
+                validTrades.push({
+                    row,
+                    trade
+                });
+
+                processedTradeIds.add(externalTradeId);
+
+            } catch (error) {
+                summary.failedTrades++;
+
+                summary.errors.push({
+                    row,
+                    externalTradeId:
+                        record.externalTradeId || null,
+                    message: error.message
+                });
+            }
+        }
+
+        // 10. Insert valid trades in batches
+        const BATCH_SIZE = 500;
+
+        for (
+            let i = 0;
+            i < validTrades.length;
+            i += BATCH_SIZE
+        ) {
+            const batch = validTrades.slice(
+                i,
+                i + BATCH_SIZE
+            );
+
+            const documents = batch.map(item => ({
+                ...item.trade.toObject(),
+                createdAt: new Date(),
+                updatedAt: new Date()
+            }));
+
+            try {
+                // Documents have already been validated
+                // using the Trade model
+                const result = await Trade.collection.insertMany(
+                    documents,
+                    { ordered: false }
+                );
+
+                summary.importedTrades += result.insertedCount;
+
+            } catch (error) {
+                const writeErrors = error.writeErrors;
+
+                // Unexpected database failure:
+                // do not report an inaccurate import summary
+                if (
+                    !Array.isArray(writeErrors) ||
+                    !writeErrors.length ||
+                    !Number.isInteger(error.result?.insertedCount) ||
+                    error.writeConcernErrors?.length ||
+                    error.result?.getWriteConcernError?.()
+                ) {
+                    throw error;
+                }
+
+                const insertedCount = error.result.insertedCount;
+
+                if (
+                    insertedCount + writeErrors.length !==
+                    batch.length
+                ) {
+                    throw error;
+                }
+
+                summary.importedTrades += insertedCount;
+
+                for (const writeError of writeErrors) {
+                    const failedItem = batch[writeError.index];
+
+                    // Handle concurrent duplicate insertions
+                    if (writeError.code === 11000) {
+                        summary.duplicateTrades++;
+                    } else {
+                        summary.failedTrades++;
+
+                        summary.errors.push({
+                            row: failedItem?.row,
+                            externalTradeId:
+                                failedItem?.trade.externalTradeId,
+                            message:
+                                writeError.errmsg ||
+                                'Failed to insert trade'
+                        });
+                    }
+                }
+            }
+        }
+
+        // 11. Return import summary
+        return res.status(200).json({
+            success: true,
+            message: 'Trade import completed',
+            data: summary
+        });
+
+    } catch (error) {
+        console.error('Error importing trades:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Trade import could not be completed',
+            details: 'Some trades may have been imported. You can retry the file.'
+        });
+    }
+};
 
 
-
-module.exports = {createTrade,  getAllTrades};
+module.exports = {createTrade,  getAllTrades,     importTrades};
